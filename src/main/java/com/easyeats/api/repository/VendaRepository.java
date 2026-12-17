@@ -66,6 +66,9 @@ public interface VendaRepository extends JpaRepository<Venda, Long>, JpaSpecific
             if (filtro.status() != null) {
                 filtros.add(cb.equal(root.get("status"), filtro.status()));
             }
+            if (filtro.tipo() != null) {
+                filtros.add(cb.equal(root.get("tipo"), filtro.tipo()));
+            }
             if (filtro.mesaId() != null) {
                 filtros.add(cb.equal(root.get("mesa").get("id"), filtro.mesaId()));
             }

@@ -83,6 +83,22 @@ class VendaConsultaTest extends VendaTestBase {
     }
 
     @Test
+    @DisplayName("histórico: filtro por tipo traz só o delivery")
+    void historicoPorTipo() throws Exception {
+        massaDeVendas();
+        Venda delivery = salvarVenda(null, StatusVendaEnum.ABERTA, "cardapio-digital", DIA_12, "0");
+        delivery.setTipo(TipoVendaEnum.DELIVERY);
+        vendaRepository.save(delivery);
+
+        get("/vendas?tipo=DELIVERY")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.itens[0].tipo").value("DELIVERY"));
+        get("/vendas?tipo=MESA").andExpect(jsonPath("$.total").value(3));
+        get("/vendas?tipo=DELIVERY&status=FINALIZADA").andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
     @DisplayName("histórico: venda aberta mostra o total calculado pelas comandas")
     void historicoComVendaAberta() throws Exception {
         criarComanda(mesa, 2);

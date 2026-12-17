@@ -11,6 +11,7 @@ import com.easyeats.api.dto.ResumoVendasDto;
 import com.easyeats.api.dto.VendaDto;
 import com.easyeats.api.dto.VendaResumoDto;
 import com.easyeats.api.entity.StatusVendaEnum;
+import com.easyeats.api.entity.TipoVendaEnum;
 import com.easyeats.api.security.UsuarioAutenticado;
 import com.easyeats.api.service.VendaService;
 import jakarta.validation.Valid;
@@ -49,12 +50,13 @@ public class VendaController {
                 .body(vendaService.abrir(dto, UsuarioAutenticado.de(authentication)));
     }
 
-    @Operation(summary = "Listar vendas (histórico)", description = "Histórico paginado de vendas, com filtros opcionais por status, mesa, usuário e período. Restrito a Administrador e Gerente.")
+    @Operation(summary = "Listar vendas (histórico)", description = "Histórico paginado de vendas, com filtros opcionais por status, tipo, mesa, usuário e período. Restrito a Administrador e Gerente.")
     @ApiResponse(responseCode = "200", description = "Página de vendas retornada com sucesso")
     @ApiResponse(responseCode = "403", description = "Operação permitida apenas para Administrador ou Gerente")
     @GetMapping
     public ResponseEntity<PaginaDto<VendaResumoDto>> listar(
             @Parameter(description = "Filtra pelo status da venda: ABERTA, FINALIZADA ou CANCELADA", example = "FINALIZADA") @RequestParam(required = false) StatusVendaEnum status,
+            @Parameter(description = "Filtra pelo tipo da venda: MESA, RETIRADA ou DELIVERY", example = "DELIVERY") @RequestParam(required = false) TipoVendaEnum tipo,
             @Parameter(description = "Filtra pelas vendas de uma mesa", example = "4") @RequestParam(required = false) Long mesaId,
             @Parameter(description = "Filtra pelo usuário que abriu a venda", example = "superadmin") @RequestParam(required = false) String usuario,
             @Parameter(description = "Data inicial do período, inclusive (AAAA-MM-DD)", example = "2026-03-01") @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate inicio,
@@ -62,7 +64,7 @@ public class VendaController {
             @Parameter(description = "Número da página, começando em 0", example = "0") @RequestParam(defaultValue = "0") int pagina,
             @Parameter(description = "Quantidade de itens por página", example = "20") @RequestParam(defaultValue = "20") int tamanho,
             Authentication authentication) {
-        FiltroVendaDto filtro = new FiltroVendaDto(status, mesaId, usuario, inicio, fim);
+        FiltroVendaDto filtro = new FiltroVendaDto(status, mesaId, usuario, inicio, fim, tipo);
         return ResponseEntity.ok(vendaService.listar(filtro, pagina, tamanho, UsuarioAutenticado.de(authentication)));
     }
 
