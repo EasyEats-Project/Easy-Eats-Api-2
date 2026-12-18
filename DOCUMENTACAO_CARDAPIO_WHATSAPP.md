@@ -11,14 +11,30 @@ Rotas públicas (liberadas no `SecurityConfig`):
 | Método | Rota | O que faz |
 |---|---|---|
 | GET | `/publico/cardapio` | Produtos e categorias ativos com preço ativo, formas de pagamento aceitas |
-| POST | `/publico/cardapio/pedidos` | Cria a venda (`DELIVERY` ou `RETIRADA`, origem `CARDAPIO_DIGITAL`) e a comanda `ABERTO` |
+| POST | `/publico/cardapio/pedidos` | Cria a venda (`DELIVERY` ou `RETIRADA`, origem `CARDAPIO_DIGITAL`) e a comanda `ABERTO`. Devolve o `codigoAcompanhamento` |
+| GET | `/publico/cardapio/pedidos/{codigo}` | Situação do pedido para o cliente: `RECEBIDO`, `EM_PREPARO`, `PRONTO`, `CONCLUIDO` ou `CANCELADO`. Sem telefone nem endereço |
+| POST | `/publico/cardapio/pedidos/{codigo}/confirmar-entrega` | O cliente confirma que recebeu o delivery (só com o pedido pronto) |
+
+**Entrega do delivery.** A loja marca em `POST /vendas/{id}/entregar` (tela Delivery) ou o cliente confirma na página
+de acompanhamento. As duas exigem todas as comandas `FINALIZADO` e gravam `data_entrega` e `entrega_confirmada_por`
+(o usuário da loja ou `cliente`). Marcar de novo não muda nada. A entrega **não finaliza a venda**: o pagamento
+continua sendo recebido na conta. Com a entrega marcada, o acompanhamento mostra `CONCLUIDO` (Entregue).
+
+**Meus pedidos no cardápio.** O cardápio guarda no `localStorage` do aparelho os códigos dos pedidos feitos ali e
+mostra os que ainda não terminaram. Não existe rota que liste pedidos: cada cliente só vê os códigos que tem.
+
+**Acompanhamento do pedido.** O código é um UUID aleatório gravado na venda (`codigo_acompanhamento`), e não o id:
+com o id, qualquer um veria os pedidos dos outros trocando o número. A situação sai das comandas e da venda:
+venda cancelada → `CANCELADO`; finalizada → `CONCLUIDO`; senão, alguma comanda `ABERTO` → `RECEBIDO`, alguma
+`EM_PREPARO` → `EM_PREPARO`, todas `FINALIZADO` → `PRONTO`. O frontend mostra em `/cardapio/pedido/{codigo}`.
 
 O pedido entra como qualquer outro: aparece na **Tela Cozinha** (aguardando) e em **Mesas → Retiradas e
 delivery em aberto**; a conta mostra telefone, endereço e a forma de pagamento escolhida. O pagamento é
 registrado normalmente na conta quando o pedido for pago. Cada IP pode fazer até 5 pedidos aceitos a cada 10 minutos.
 
 Novas colunas em `tb_venda` (criadas pelo Hibernate, todas opcionais): `telefone_cliente`, `endereco_entrega`,
-`forma_pagamento_prevista`, `troco_para`, `origem`.
+`forma_pagamento_prevista`, `troco_para`, `origem`, `codigo_acompanhamento` (único), `data_entrega`,
+`entrega_confirmada_por`.
 
 Variáveis de ambiente (opcionais):
 

@@ -42,6 +42,8 @@ public record VendaResumoDto(
         @Schema(description = "Data e hora da finalização ou do cancelamento", example = "2026-03-10T13:10:00", accessMode = Schema.AccessMode.READ_ONLY)
         LocalDateTime dataFechamento,
         @Schema(description = "Total da venda", example = "86.00", accessMode = Schema.AccessMode.READ_ONLY)
-        BigDecimal valorTotal
+        BigDecimal valorTotal,
+        @Schema(description = "Delivery: data e hora em que foi marcado como entregue. Vazio enquanto não foi entregue", example = "2026-03-10T13:40:00", accessMode = Schema.AccessMode.READ_ONLY)
+        LocalDateTime dataEntrega
 ) {
 }

@@ -48,6 +48,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -59,6 +60,9 @@ public class VendaService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
     /** Usuário gravado como responsável pela abertura das vendas feitas pelo cliente no cardápio digital. */
     public static final String USUARIO_CARDAPIO = "cardapio-digital";
+
+    /** Valor de {@code entregaConfirmadaPor} quando o próprio cliente confirmou a entrega. */
+    public static final String CONFIRMACAO_DO_CLIENTE = "cliente";
 
     private final VendaRepository vendaRepository;
     private final PagamentoVendaRepository pagamentoRepository;
@@ -159,6 +163,7 @@ public class VendaService {
         Venda venda = novaVenda(tipo, null, nome, textoOuNull(observacao),
                 new UsuarioAutenticado(USUARIO_CARDAPIO, false));
         venda.setOrigem(OrigemVendaEnum.CARDAPIO_DIGITAL);
+        venda.setCodigoAcompanhamento(UUID.randomUUID().toString());
         venda.setTelefoneCliente(telefone);
         venda.setEnderecoEntrega(tipo == TipoVendaEnum.DELIVERY ? endereco.trim() : null);
         venda.setFormaPagamentoPrevista(formaPagamento);
@@ -452,6 +457,51 @@ public class VendaService {
         return mesaRepository.buscarPorIdParaAtualizar(mesaId)
                 .filter(mesa -> "S".equals(mesa.getFlativo()))
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Mesa", mesaId));
+    }
+
+    // ------------------------------------------------------------------ entrega do delivery
+
+    /** A loja marca o delivery como entregue (tela Delivery). */
+    @Transactional
+    public VendaDto marcarEntregue(Long id, UsuarioAutenticado usuario) {
+        return paraDto(registrarEntrega(buscarParaAtualizar(id), usuario.username()));
+    }
+
+    /** O próprio cliente confirma que recebeu, pela página de acompanhamento (sem login). */
+    @Transactional
+    public void confirmarEntregaPeloCliente(String codigoAcompanhamento) {
+        Venda venda = vendaRepository.findByCodigoAcompanhamento(codigoAcompanhamento)
+                .map(encontrada -> buscarParaAtualizar(encontrada.getId()))
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Pedido não encontrado. Confira o link recebido ao fazer o pedido."));
+        registrarEntrega(venda, CONFIRMACAO_DO_CLIENTE);
+    }
+
+    /**
+     * Só delivery, não cancelado e com todas as comandas prontas na cozinha. Marcar de novo não muda nada: a
+     * loja e o cliente podem confirmar ao mesmo tempo sem erro.
+     */
+    private Venda registrarEntrega(Venda venda, String quemConfirmou) {
+        if (venda.getTipo() != TipoVendaEnum.DELIVERY) {
+            throw new RegraNegocioException("Só pedidos de delivery podem ser marcados como entregues");
+        }
+        if (venda.getStatus() == StatusVendaEnum.CANCELADA) {
+            throw new RegraNegocioException("O pedido foi cancelado e não pode ser marcado como entregue");
+        }
+        if (venda.getDataEntrega() != null) {
+            return venda;
+        }
+
+        List<Pedido> ativas = pedidoRepository.findByVendaIdOrderByDataCriacaoAscIdAsc(venda.getId()).stream()
+                .filter(comanda -> comanda.getStatus() != StatusPedidoEnum.CANCELADO)
+                .toList();
+        if (ativas.isEmpty() || ativas.stream().anyMatch(comanda -> comanda.getStatus() != StatusPedidoEnum.FINALIZADO)) {
+            throw new RegraNegocioException("O pedido ainda não ficou pronto na cozinha");
+        }
+
+        venda.setDataEntrega(LocalDateTime.now());
+        venda.setEntregaConfirmadaPor(quemConfirmou);
+        return vendaRepository.save(venda);
     }
 
     private Venda buscarEntidade(Long id) {

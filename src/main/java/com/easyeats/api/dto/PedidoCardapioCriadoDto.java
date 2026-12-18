@@ -12,6 +12,10 @@ public record PedidoCardapioCriadoDto(
         Long numeroPedido,
         TipoVendaEnum tipoEntrega,
         BigDecimal total,
-        FormaPagamentoEnum formaPagamento
+        FormaPagamentoEnum formaPagamento,
+
+        @Schema(description = "Código para acompanhar o pedido em GET /publico/cardapio/pedidos/{codigo}",
+                example = "3f2b8c1e-9a4d-4e57-8b0f-2c6d1a7e9f10")
+        String codigoAcompanhamento
 ) {
 }

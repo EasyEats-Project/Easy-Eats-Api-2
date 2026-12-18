@@ -10,7 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
@@ -18,7 +20,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.easyeats.api.entity.FormaPagamentoEnum;
 import com.easyeats.api.entity.OrigemVendaEnum;
+import com.easyeats.api.entity.Pedido;
 import com.easyeats.api.entity.StatusPedidoEnum;
+import com.easyeats.api.entity.StatusVendaEnum;
 import com.easyeats.api.entity.TipoVendaEnum;
 import com.easyeats.api.entity.Venda;
 import com.easyeats.api.integracao.whatsapp.WhatsAppService;
@@ -129,6 +133,119 @@ class CardapioDigitalTest extends VendaTestBase {
         assertRegraNegocio(postSemToken("/publico/cardapio/pedidos", pedidoDelivery("DINHEIRO", "10")),
                 "O troco deve ser para um valor maior ou igual ao total do pedido");
         assertThat(vendaRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("acompanhar pedido sem login: segue a cozinha e a venda, sem expor telefone nem endereço")
+    void acompanharPedido() throws Exception {
+        String resposta = postSemToken("/publico/cardapio/pedidos", pedidoDelivery("PIX", "null"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.codigoAcompanhamento").isString())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String codigo = JsonPath.read(resposta, "$.codigoAcompanhamento");
+        String rota = "/publico/cardapio/pedidos/" + codigo;
+
+        getSemToken(rota)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.situacao").value("RECEBIDO"))
+                .andExpect(jsonPath("$.tipoEntrega").value("DELIVERY"))
+                .andExpect(jsonPath("$.total").value(51.80))
+                .andExpect(jsonPath("$.itens[0].nome").value("X-Burger"))
+                .andExpect(jsonPath("$.itens[0].quantidade").value(2))
+                .andExpect(jsonPath("$.telefoneCliente").doesNotExist())
+                .andExpect(jsonPath("$.enderecoEntrega").doesNotExist());
+
+        Pedido comanda = pedidoRepository.findAll().getFirst();
+        comanda.setStatus(StatusPedidoEnum.EM_PREPARO);
+        pedidoRepository.save(comanda);
+        getSemToken(rota).andExpect(jsonPath("$.situacao").value("EM_PREPARO"));
+
+        comanda = pedidoRepository.findAll().getFirst();
+        comanda.setStatus(StatusPedidoEnum.FINALIZADO);
+        pedidoRepository.save(comanda);
+        getSemToken(rota).andExpect(jsonPath("$.situacao").value("PRONTO"));
+
+        Venda venda = vendaRepository.findAll().getFirst();
+        venda.setStatus(StatusVendaEnum.FINALIZADA);
+        vendaRepository.save(venda);
+        getSemToken(rota).andExpect(jsonPath("$.situacao").value("CONCLUIDO"));
+    }
+
+    private String codigoDeUmPedido() throws Exception {
+        String resposta = postSemToken("/publico/cardapio/pedidos", pedidoDelivery("PIX", "null"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        return JsonPath.read(resposta, "$.codigoAcompanhamento");
+    }
+
+    private void marcarComandasComo(StatusPedidoEnum status) {
+        Pedido comanda = pedidoRepository.findAll().getFirst();
+        comanda.setStatus(status);
+        pedidoRepository.save(comanda);
+    }
+
+    @Test
+    @DisplayName("cliente confirma a entrega: só com o pedido pronto, e confirmar de novo não muda nada")
+    void clienteConfirmaEntrega() throws Exception {
+        String codigo = codigoDeUmPedido();
+        String rota = "/publico/cardapio/pedidos/" + codigo + "/confirmar-entrega";
+
+        assertRegraNegocio(postSemToken(rota, "{}"), "O pedido ainda não ficou pronto na cozinha");
+
+        marcarComandasComo(StatusPedidoEnum.FINALIZADO);
+        postSemToken(rota, "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.situacao").value("CONCLUIDO"))
+                .andExpect(jsonPath("$.dataEntrega").isNotEmpty());
+
+        Venda venda = vendaRepository.findAll().getFirst();
+        assertThat(venda.getEntregaConfirmadaPor()).isEqualTo("cliente");
+        assertThat(venda.getStatus()).isEqualTo(StatusVendaEnum.ABERTA);   // o pagamento segue na conta
+
+        postSemToken(rota, "{}").andExpect(status().isOk());
+        postSemToken("/publico/cardapio/pedidos/nao-existe/confirmar-entrega", "{}").andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("loja marca o delivery como entregue: aparece nas vendas abertas e no acompanhamento")
+    void lojaMarcaEntregue() throws Exception {
+        String codigo = codigoDeUmPedido();
+        Long idVenda = vendaRepository.findAll().getFirst().getId();
+
+        assertRegraNegocio(post("/vendas/" + idVenda + "/entregar", "{}"), "O pedido ainda não ficou pronto na cozinha");
+
+        marcarComandasComo(StatusPedidoEnum.FINALIZADO);
+        post("/vendas/" + idVenda + "/entregar", "{}").andExpect(status().isOk());
+
+        get("/vendas/abertas").andExpect(jsonPath("$[0].dataEntrega").isNotEmpty());
+        getSemToken("/publico/cardapio/pedidos/" + codigo).andExpect(jsonPath("$.situacao").value("CONCLUIDO"));
+        assertThat(vendaRepository.findAll().getFirst().getEntregaConfirmadaPor()).isNotEqualTo("cliente");
+    }
+
+    @Test
+    @DisplayName("retirada não pode ser marcada como entregue: 422")
+    void retiradaNaoEhEntregue() throws Exception {
+        postSemToken("/publico/cardapio/pedidos", """
+                {"nome": "João", "telefone": "11977776666", "tipoEntrega": "RETIRADA", "formaPagamento": "PIX",
+                 "itens": [{"produtoId": %d, "quantidade": 1}]}
+                """.formatted(produto.getId())).andExpect(status().isCreated());
+        marcarComandasComo(StatusPedidoEnum.FINALIZADO);
+        Long idVenda = vendaRepository.findAll().getFirst().getId();
+
+        assertRegraNegocio(post("/vendas/" + idVenda + "/entregar", "{}"),
+                "Só pedidos de delivery podem ser marcados como entregues");
+    }
+
+    @Test
+    @DisplayName("acompanhar com código inexistente: 404 (o id da venda não serve como código)")
+    void acompanharCodigoInexistente() throws Exception {
+        postSemToken("/publico/cardapio/pedidos", pedidoDelivery("PIX", "null")).andExpect(status().isCreated());
+        Long idVenda = vendaRepository.findAll().getFirst().getId();
+
+        getSemToken("/publico/cardapio/pedidos/" + idVenda).andExpect(status().isNotFound());
+        getSemToken("/publico/cardapio/pedidos/nao-existe")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Pedido não encontrado. Confira o link recebido ao fazer o pedido."));
     }
 
     @Test

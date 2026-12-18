@@ -88,6 +88,19 @@ public class Venda {
     @Column(length = 20)
     private OrigemVendaEnum origem;
 
+    // Código aleatório (UUID) que o cliente do cardápio digital usa para acompanhar o pedido sem login.
+    // Não é o id: com o id, qualquer um poderia ver os pedidos dos outros trocando o número.
+    @Column(name = "codigo_acompanhamento", length = 36, unique = true)
+    private String codigoAcompanhamento;
+
+    // Delivery entregue ao cliente. Independe do pagamento: a venda pode seguir aberta até ser recebida no caixa.
+    @Column(name = "data_entrega")
+    private LocalDateTime dataEntrega;
+
+    // Quem confirmou a entrega: o usuário da loja ou "cliente", quando o próprio cliente confirmou
+    @Column(name = "entrega_confirmada_por")
+    private String entregaConfirmadaPor;
+
     @Column(name = "usuario_abertura", nullable = false)
     private String usuarioAbertura;
 

@@ -68,7 +68,8 @@ public class VendaMapper {
                 venda.getDataAbertura(),
                 venda.getUsuarioFechamento(),
                 venda.getDataFechamento(),
-                valorTotal
+                valorTotal,
+                venda.getDataEntrega()
         );
     }
 

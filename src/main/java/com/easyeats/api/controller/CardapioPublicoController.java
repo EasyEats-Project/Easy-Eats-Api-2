@@ -11,11 +11,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.easyeats.api.dto.AcompanhamentoPedidoDto;
 import com.easyeats.api.dto.CardapioPublicoDto;
 import com.easyeats.api.dto.PedidoCardapioCriadoDto;
 import com.easyeats.api.dto.PedidoCardapioDto;
@@ -64,6 +66,23 @@ public class CardapioPublicoController {
         PedidoCardapioCriadoDto criado = service.fazerPedido(dto);
         registrar(ip);   // só pedidos aceitos contam: erros de preenchimento não bloqueiam o cliente
         return ResponseEntity.status(HttpStatus.CREATED).body(criado);
+    }
+
+    @Operation(summary = "Acompanhar pedido", description = "Situação do pedido pelo código devolvido ao fazer o pedido: RECEBIDO, EM_PREPARO, PRONTO, CONCLUIDO ou CANCELADO. Não traz telefone nem endereço.")
+    @ApiResponse(responseCode = "200", description = "Situação do pedido")
+    @ApiResponse(responseCode = "404", description = "Código não encontrado")
+    @GetMapping("/pedidos/{codigo}")
+    public AcompanhamentoPedidoDto acompanhar(@PathVariable String codigo) {
+        return service.acompanhar(codigo);
+    }
+
+    @Operation(summary = "Confirmar entrega", description = "O cliente confirma que recebeu o delivery. Só vale com o pedido pronto na cozinha. Confirmar de novo não muda nada.")
+    @ApiResponse(responseCode = "200", description = "Entrega confirmada; devolve a situação atualizada")
+    @ApiResponse(responseCode = "404", description = "Código não encontrado")
+    @ApiResponse(responseCode = "422", description = "Não é delivery, foi cancelado ou ainda não ficou pronto")
+    @PostMapping("/pedidos/{codigo}/confirmar-entrega")
+    public AcompanhamentoPedidoDto confirmarEntrega(@PathVariable String codigo) {
+        return service.confirmarEntrega(codigo);
     }
 
     private boolean excedeuLimite(String ip) {
