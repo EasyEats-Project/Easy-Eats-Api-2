@@ -33,3 +33,6 @@ build/
 .vscode/
 
 /logs/**
+
+### Configuracao local ###
+src/main/resources/application.properties

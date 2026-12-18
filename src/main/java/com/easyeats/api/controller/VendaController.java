@@ -151,6 +151,15 @@ public class VendaController {
         return ResponseEntity.ok(vendaService.finalizar(id, UsuarioAutenticado.de(authentication)));
     }
 
+    @Operation(summary = "Marcar delivery como entregue", description = "Registra a entrega do delivery ao cliente. Exige todas as comandas prontas (FINALIZADO). Não finaliza a venda: o pagamento continua sendo recebido na conta. Marcar de novo não muda nada.")
+    @ApiResponse(responseCode = "200", description = "Entrega registrada")
+    @ApiResponse(responseCode = "404", description = "Venda não encontrada")
+    @ApiResponse(responseCode = "422", description = "Não é delivery, foi cancelado ou ainda não ficou pronto na cozinha")
+    @PostMapping("/{id}/entregar")
+    public ResponseEntity<VendaDto> entregar(@PathVariable Long id, Authentication authentication) {
+        return ResponseEntity.ok(vendaService.marcarEntregue(id, UsuarioAutenticado.de(authentication)));
+    }
+
     @Operation(summary = "Cancelar venda", description = "Cancela a venda e todas as comandas dela. O estoque não volta por padrão. Com devolverEstoque verdadeiro e a senha do gerente, os ingredientes voltam ao estoque nas comandas que já baixaram o estoque e ainda estavam em ABERTO ou EM_PREPARO; comandas prontas nunca devolvem. Restrito a Administrador e Gerente.")
     @ApiResponse(responseCode = "200", description = "Venda cancelada com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados inválidos (o motivo é obrigatório)")

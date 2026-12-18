@@ -28,6 +28,8 @@ public interface VendaRepository extends JpaRepository<Venda, Long>, JpaSpecific
     @EntityGraph(attributePaths = "mesa")
     Optional<Venda> findByMesaIdAndStatus(Long mesaId, StatusVendaEnum status);
 
+    Optional<Venda> findByCodigoAcompanhamento(String codigoAcompanhamento);
+
     boolean existsByMesaIdAndStatus(Long mesaId, StatusVendaEnum status);
 
     // Mesa carregada junto (evita 1 consulta por venda ao montar a ocupação das mesas)

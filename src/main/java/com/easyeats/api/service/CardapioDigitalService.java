@@ -1,16 +1,19 @@
 package com.easyeats.api.service;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.StringJoiner;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.easyeats.api.dto.AcompanhamentoPedidoDto;
 import com.easyeats.api.dto.CardapioPublicoDto;
 import com.easyeats.api.dto.ItemPedidoDto;
 import com.easyeats.api.dto.PedidoCardapioCriadoDto;
@@ -21,12 +24,15 @@ import com.easyeats.api.entity.Pedido;
 import com.easyeats.api.entity.Preco;
 import com.easyeats.api.entity.Produto;
 import com.easyeats.api.entity.StatusPedidoEnum;
+import com.easyeats.api.entity.StatusVendaEnum;
 import com.easyeats.api.entity.TipoVendaEnum;
 import com.easyeats.api.entity.Venda;
+import com.easyeats.api.exception.RecursoNaoEncontradoException;
 import com.easyeats.api.exception.RegraNegocioException;
 import com.easyeats.api.integracao.whatsapp.NotificacaoPedidoWhatsApp;
 import com.easyeats.api.repository.PedidoRepository;
 import com.easyeats.api.repository.PrecoRepository;
+import com.easyeats.api.repository.VendaRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -45,6 +51,7 @@ public class CardapioDigitalService {
 
     private final PrecoRepository precoRepository;
     private final PedidoRepository pedidoRepository;
+    private final VendaRepository vendaRepository;
     private final ItemPedidoService itemPedidoService;
     private final EstoqueService estoqueService;
     private final VendaService vendaService;
@@ -121,7 +128,71 @@ public class CardapioDigitalService {
         pedido = pedidoRepository.save(pedido);
 
         notificacao.novoPedido(venda, pedido, nomeEstabelecimento);
-        return new PedidoCardapioCriadoDto(pedido.getId(), tipo, total, dto.formaPagamento());
+        return new PedidoCardapioCriadoDto(pedido.getId(), tipo, total, dto.formaPagamento(),
+                venda.getCodigoAcompanhamento());
+    }
+
+    /** Situação do pedido para o cliente, pelo código recebido ao fazer o pedido. */
+    @Transactional(readOnly = true)
+    public AcompanhamentoPedidoDto acompanhar(String codigo) {
+        Venda venda = vendaRepository.findByCodigoAcompanhamento(codigo)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Pedido não encontrado. Confira o link recebido ao fazer o pedido."));
+        List<Pedido> comandas = pedidoRepository.findByVendaIdOrderByDataCriacaoAscIdAsc(venda.getId());
+        List<Pedido> ativas = comandas.stream()
+                .filter(comanda -> comanda.getStatus() != StatusPedidoEnum.CANCELADO)
+                .toList();
+
+        List<AcompanhamentoPedidoDto.Item> itens = ativas.stream()
+                .flatMap(comanda -> comanda.getItens().stream())
+                .map(item -> new AcompanhamentoPedidoDto.Item(item.getProduto().getNome(), item.getQuantidade()))
+                .toList();
+        BigDecimal total = venda.getValorTotal() != null
+                ? venda.getValorTotal()
+                : ativas.stream().map(Pedido::getValorTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+        LocalDateTime atualizacao = comandas.stream()
+                .map(Pedido::getDataAlteracao)
+                .filter(Objects::nonNull)
+                .max(LocalDateTime::compareTo)
+                .orElse(venda.getDataAbertura());
+        for (LocalDateTime data : new LocalDateTime[] {venda.getDataFechamento(), venda.getDataEntrega()}) {
+            if (data != null && data.isAfter(atualizacao)) {
+                atualizacao = data;
+            }
+        }
+
+        // O número mostrado é o mesmo da confirmação: o da primeira comanda
+        Long numeroPedido = comandas.isEmpty() ? venda.getId() : comandas.get(0).getId();
+        return new AcompanhamentoPedidoDto(numeroPedido, venda.getTipo(), situacao(venda, ativas),
+                venda.getNomeCliente(), total, venda.getFormaPagamentoPrevista(), venda.getDataAbertura(),
+                atualizacao, itens, venda.getDataEntrega());
+    }
+
+    /** O cliente confirma que recebeu o delivery. Devolve a situação já atualizada. */
+    @Transactional
+    public AcompanhamentoPedidoDto confirmarEntrega(String codigo) {
+        vendaService.confirmarEntregaPeloCliente(codigo);
+        return acompanhar(codigo);
+    }
+
+    /**
+     * A venda manda quando já foi encerrada. Aberta, vale a comanda mais atrasada: alguma aguardando, senão
+     * alguma em preparo, senão tudo pronto.
+     */
+    private static AcompanhamentoPedidoDto.Situacao situacao(Venda venda, List<Pedido> ativas) {
+        if (venda.getStatus() == StatusVendaEnum.CANCELADA || ativas.isEmpty()) {
+            return AcompanhamentoPedidoDto.Situacao.CANCELADO;
+        }
+        if (venda.getStatus() == StatusVendaEnum.FINALIZADA || venda.getDataEntrega() != null) {
+            return AcompanhamentoPedidoDto.Situacao.CONCLUIDO;
+        }
+        if (ativas.stream().anyMatch(comanda -> comanda.getStatus() == StatusPedidoEnum.ABERTO)) {
+            return AcompanhamentoPedidoDto.Situacao.RECEBIDO;
+        }
+        if (ativas.stream().anyMatch(comanda -> comanda.getStatus() == StatusPedidoEnum.EM_PREPARO)) {
+            return AcompanhamentoPedidoDto.Situacao.EM_PREPARO;
+        }
+        return AcompanhamentoPedidoDto.Situacao.PRONTO;
     }
 
     /** Endereço em uma linha. Exige rua, número e bairro. */
